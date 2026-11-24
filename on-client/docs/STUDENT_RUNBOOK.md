@@ -9,7 +9,7 @@
 | 항목 | 코드/문서에서 확인한 값 | 확인 범위 |
 |---|---|---|
 | 앱 패키지 | `on-client/package.json`: `alekov-client-starter` 0.2.21 | 저장소 파일 확인 |
-| Node.js | `package.json` engines: `24.19.0`; `tools/start-alekov.ps1`은 22~24 허용, 24.19.0 권장 | 저장소 파일 확인. 사용자 PC의 `node --version` 출력은 미확인 |
+| Node.js | `package.json` engines: `24.19.0`; `tools/start-alekov.ps1`은 22~24 허용, 24.19.0 권장 | 저장소 파일 확인. 사용자 PowerShell에서 `v24.19.0` 확인 |
 | 운영 환경 | Windows PowerShell, Node.js, Git(버전 관리·제출용), PC 브라우저 | 제공 실행 도구 및 기존 Windows 실행 기록 |
 | npm 외부 의존성 | `on-client/package.json`에 dependencies/devDependencies 없음 | 코드 확인. 다른 폴더의 의존성과 혼동하지 않음 |
 | 앱 서버 | `on-client/src/server.mjs` | 코드 확인 |
@@ -65,7 +65,7 @@ npm.cmd --version
 cd on-client
 ```
 
-`git status --short`가 변경 파일을 보여 주면 내용을 확인하고 보존한다. `git reset --hard`, 강제 정리, 무단 덮어쓰기를 하지 않는다. `node --version`의 실제 출력은 이 문서 작성 시 미확인이다.
+`git status --short`가 변경 파일을 보여 주면 내용을 확인하고 보존한다. `git reset --hard`, 강제 정리, 무단 덮어쓰기를 하지 않는다. `node --version`은 사용자 PowerShell에서 `v24.19.0`, `npm.cmd --version`은 `11.17.0`으로 확인했다.
 
 2. **기본 실행**: 앱 폴더(`on-client`)에서 제공 실행 스크립트를 실행한다.
 
@@ -123,7 +123,7 @@ flowchart TD
 | 사건 설명 | 제공 AI 서비스·`/api/ai/explain` | `renderExplanation` | 코드 확인; 실제 유료 AI 호출 미실행 |
 | 조치 제안/실행 결과 | 제공 조치 서비스·`/api/actions/*` | `renderAction` | 19단계 `idle` 실제 화면 확인, 모의 상태 검사; 실제 조치 미실행 |
 | 패키지·OSV 조회 | 제공 `project-scan.mjs`·`/api/vulnerabilities` | `renderVulnerabilities` | 20단계 `not_configured`·재조회 시각 실제 화면 확인, 모의 렌더링 11/11; 정확한 설치 버전 및 취약점 실조회 미확인 |
-| 로컬 실행/메뉴 | `tools/start-alekov.ps1`, `src/server.mjs`, `public/app.js` | 학생 변경 없음 | 이전 데모 접속 확인; 이 문서만으로 새 창 재실행 검증 미실행 |
+| 로컬 실행/메뉴 | `tools/start-alekov.ps1`, `src/server.mjs`, `public/app.js` | 학생 변경 없음 | 이전 데모 접속 확인; 새 PowerShell 실행·HTTP 응답 확인, 동일 명령 재실행 성공 메시지 확인; 종료 과정 미확인 |
 
 `renderVulnerabilities`의 `not_configured`는 `PROJECT_NOT_CONFIGURED`에 따른 **조회 대상 프로젝트 설정 필요**를 뜻한다. `not_checked`는 미조회, `partial`은 일부 실패, `none_found`는 **조회 범위에서 알려진 항목 없음**이다. 어느 것도 앱 전체의 안전을 보장하지 않는다. 설정·승인 목록은 담당자 소관이며 학생이 임의로 바꾸지 않는다.
 
@@ -148,8 +148,9 @@ flowchart TD
 ## 7. 확인 기록·미확인 범위
 
 - **저장소 코드 직접 확인**: `package.json`의 버전/스크립트, `src/server.mjs`의 진입·라우트, `tools/start-alekov.ps1`의 버전/포트/시작 메시지, `student/extension.mjs`의 학생 표시 함수, 기존 안내 문서. 이 확인은 명령 실행이나 운영 연결을 뜻하지 않는다.
-- **이전 사용자 PowerShell 실행 결과**: `git pull --ff-only origin main`으로 20단계 변경 반영, `npm.cmd run check`가 오류 없이 종료됨. **새 PowerShell 창에서 본 문서의 전체 실행 절차를 따라 한 결과는 아직 미확인**.
-- **이전 사용자 브라우저 결과**: `renderAction`의 `idle` 표시·재확인, `renderVulnerabilities`의 `ok / not_configured` 및 갱신된 `checkedAt` 확인. 예제 데이터와 설정 미완료 상태이므로 실제 외부 시스템의 성공을 증명하지 않는다.
+- **이전 사용자 PowerShell 실행 결과**: `git pull --ff-only origin main`으로 20단계 변경 반영, `npm.cmd run check`가 오류 없이 종료됨. 새 PowerShell에서 제공 실행 도구로 로컬 서버 시작 및 HTTP 응답 메시지를 확인했다.
+- **실제 사용자 브라우저 결과**: `renderAction`의 `idle` 표시·재확인, `renderVulnerabilities`의 `ok / not_configured` 및 갱신된 `checkedAt` 확인. 예제 데이터와 설정 미완료 상태이므로 실제 외부 시스템의 성공을 증명하지 않는다.
 - **이전 모의 렌더링**: 20단계 상태/부분 결과 테스트 11/11, 19단계 상태 모의 검사 13/13. 실제 서버·브라우저의 모든 상태에 대한 통합 검사는 아니다.
-- **미확인**: 사용자 PC의 현재 Node/Git/npm 버전 출력, 본 문서로 새 창 시작/종료/재시작, SDP/XDR 실연동, AI 게이트웨이 실연동, 실제 보안 조치 효과, 설치 패키지의 정확한 OSV 결과, 패키지 조회 중 취소/늦은 응답 차단, 공식 21단계 판정.
+- **미확인**: 사용자 PC의 Git 버전 출력, `Ctrl+C` 종료 과정 자체의 출력 및 종료 후 접속 불가 확인, SDP/XDR 실연동, AI 게이트웨이 실연동, 실제 보안 조치 효과, 설치 패키지의 정확한 OSV 결과, 패키지 조회 중 취소/늦은 응답 차단, 공식 21단계 판정.
+- **21단계 실행 검증(2026-11-24, 사용자 제공 출력)**: 새 PowerShell에서 `start-alekov.ps1` 실행 시 `계정 연결 준비가 끝났습니다`, `케셰브가 켜졌습니다`, `서버가 응답한 것만 확인했습니다`가 표시됐다. 실제 브라우저에서 `보호 현황`·`업무 앱`·`보안 기록`, 학생 `renderIdentity`·`renderStatus`·`renderAiConnection`·`renderVulnerabilities`가 표시됐다. 엔진은 `ENGINE_NOT_CONNECTED`, AI는 점검 전, OSV는 `idle`로 표시됐다. 이후 동일 실행 명령의 서버 시작 메시지를 다시 확인했다. 이전 서버를 `Ctrl+C`로 종료한 과정은 별도 출력이 없어 미확인이다. PC 상태의 CPU·메모리·디스크 등도 `이번 조회 확인 불가`였으므로 측정 성공으로 기록하지 않는다.
 - **제출**: 21단계는 과제 화면에서 저장소 URL·40자리 커밋을 직접 입력하고, 비공개 저장소이면 공식 원문 전달 도구의 JSON을 해당 커밋으로 생성해 첨부한다. 제출 및 공식 판정은 학생이 직접 수행한다. 이 문서 작성만으로 통과를 주장하지 않는다.
