@@ -15,7 +15,30 @@ export function createStudentView({ api, onChange, now = Date.now } = {}) {
   let previous = null, latest = null, busy = false, attemptAt = null;
   const finite = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
   const missing = reason => ({value:null,reason});
-  const failure = (at, reason) => ({attemptAt:at,measuredAt:null,metrics:Object.fromEntries(fields.map(([key])=>[key,missing(reason)]))});
+  const protectionKeys = ['network','firewall','events'];
+  const protectionMissing = reason => ({state:'unavailable',reason});
+  const failure = (at, reason) => ({attemptAt:at,measuredAt:null,
+    metrics:Object.fromEntries(fields.map(([key])=>[key,missing(reason)])),
+    protection:Object.fromEntries(protectionKeys.map(key=>[key,protectionMissing(reason)]))});
+  const counter = n => Number.isSafeInteger(n) && n >= 0;
+  const profileNames = ['Domain','Private','Public'];
+  function protectionMetric(key, data, measuredAt) {
+    if (data?.state !== 'ok') return protectionMissing(Object.hasOwn(reasons,data?.reason) ? reasons[data.reason] : '조회 결과 또는 실패 사유를 확인할 수 없습니다.');
+    if (key === 'network' && counter(data.interfaceCount) && counter(data.ipv4Count)) {
+      return {state:'ok',interfaceCount:data.interfaceCount,ipv4Count:data.ipv4Count};
+    }
+    if (key === 'firewall' && Array.isArray(data.profiles) && data.profiles.length === 3
+      && profileNames.every(name=>data.profiles.some(p=>p?.name===name&&typeof p.enabled==='boolean'))) {
+      return {state:'ok',profiles:profileNames.map(name=>({name,enabled:data.profiles.find(p=>p.name===name).enabled}))};
+    }
+    if (key === 'events' && counter(data.warningCount) && counter(data.errorCount)
+      && data.warningCount+data.errorCount<=5000 && data.sampleLimit===5000 && typeof data.truncated==='boolean'
+      && typeof data.since==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(data.since)
+      && Number.isFinite(Date.parse(data.since)) && Date.parse(data.since)<=Date.parse(measuredAt)) {
+      return {state:'ok',warningCount:data.warningCount,errorCount:data.errorCount,truncated:data.truncated,sampleLimit:data.sampleLimit,since:data.since};
+    }
+    return protectionMissing(reasons.invalid_response);
+  }
   function metric(key, data) {
     if (data?.state !== 'ok') return missing(Object.hasOwn(reasons,data?.reason) ? reasons[data.reason] : '조회 결과 또는 실패 사유를 확인할 수 없습니다.');
     if (key === 'cpu' && finite(data.usagePercent) && data.usagePercent <= 100) return {value:data.usagePercent,total:null};
@@ -33,7 +56,9 @@ export function createStudentView({ api, onChange, now = Date.now } = {}) {
     const stamp = data.measuredAt;
     const time = typeof stamp === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(stamp) ? Date.parse(stamp) : NaN;
     if (!Number.isFinite(time) || Math.abs(now()-time)>60000) return failure(at,'측정 시각이 유효하지 않거나 최신 응답이 아닙니다.');
-    return {attemptAt:at,measuredAt:stamp,metrics:Object.fromEntries(fields.map(([key])=>[key,metric(key,data.metrics?.[key])]))};
+    return {attemptAt:at,measuredAt:stamp,
+      metrics:Object.fromEntries(fields.map(([key])=>[key,metric(key,data.metrics?.[key])])),
+      protection:Object.fromEntries(protectionKeys.map(key=>[key,protectionMetric(key,data.metrics?.[key],stamp)]))};
   }
   const notify = () => { if (typeof onChange === 'function') onChange(); };
   async function measure() {
@@ -82,6 +107,42 @@ export function createStudentView({ api, onChange, now = Date.now } = {}) {
       add(row,'p','변화량: '+delta);section.append(row);
     }
     add(section,'p','CPU는 짧은 표본이며 변화량은 보안 사고나 안전 여부의 판정이 아닙니다. 관리자 권한, 외부 전송, AI 호출 없이 읽기 전용으로 비교합니다.');
+    parent.append(section);
+  }
+  function renderPcProtection(parent, mode, devices, sessions) {
+    const section=document.createElement('section');
+    section.setAttribute('aria-label','학생 구현 로컬 PC 보호 설정 및 기록');
+    const add=(target,tag,text)=>{const node=document.createElement(tag);node.textContent=text;target.append(node);return node;};
+    add(section,'h3','로컬 PC 보호 설정 및 기록 · 학생 구현');
+    add(section,'p','제공 API의 로컬 PC 실측 응답을 비교용 PC 측정 버튼과 공유합니다. 가상 값은 표시하지 않으며 자동 조회하지 않습니다.');
+    const sdp = mode==='demo' ? '예제 연결 — 실제 SDP 연결 아님'
+      : mode==='disconnected' ? 'SDP 미연결'
+      : mode==='connected' && [devices,sessions].every(r=>r?.status==='ok'&&r.mode==='connected') ? 'SDP 연결 확인됨'
+      : 'SDP 연결 확인 불가';
+    add(section,'p','SDP 서버 상태: '+sdp+' · PC 조회 성공과 별개입니다.');
+    add(section,'p','Windows 기록의 경고·오류 건수는 침해나 공격 탐지 결과가 아닙니다. 방화벽 상태 역시 PC 전체 안전을 보장하지 않습니다.');
+    add(section,'p','최근 24시간 System·Application 기록 합산, 최대 5,000건. 네트워크는 로컬 구성 개수이며 인터넷 연결·SDP 접속 판정이 아닙니다.');
+    const sample=busy?null:latest;
+    const unavailable=typeof api?.get!=='function'?'제공 조회 API를 사용할 수 없습니다.':busy?'측정 중 · 조회 시도(UTC): '+attemptAt:'아직 측정하지 않았습니다.';
+    const stamp=sample?.measuredAt?'전체 조회 완료(UTC): '+sample.measuredAt:sample?'조회 시도(UTC): '+sample.attemptAt:'';
+    for(const [key,title,unit] of [['network','네트워크 구성','개'],['firewall','Windows 방화벽 프로필','켜짐/꺼짐'],['events','최근 Windows 기록','건']]) {
+      const row=document.createElement('section');add(row,'h4',title);
+      const value=sample?.protection?.[key];
+      const line=text=>add(row,'p',text+(stamp?' · '+stamp:''));
+      if(value?.state!=='ok') {
+        line('확인 불가 · 단위: '+unit+' · 사유: '+(value?.reason??unavailable));
+      } else if(key==='network') {
+        line('인터페이스: '+value.interfaceCount+'개');line('IPv4 구성: '+value.ipv4Count+'개');
+      } else if(key==='firewall') {
+        for(const p of value.profiles)line(p.name+': '+(p.enabled?'켜짐':'꺼짐'));
+        add(row,'p','설정은 읽기만 하며 변경하지 않습니다.');
+      } else {
+        line('경고: '+value.warningCount+'건');line('오류: '+value.errorCount+'건');
+        add(row,'p','조회 시작(UTC): '+value.since+' · '+stamp);
+        add(row,'p',value.truncated?'일부 집계 · 최대 5,000건 표본 · 전체 건수 확인 불가':'조회 범위 내 집계 · 최대 5,000건');
+      }
+      section.append(row);
+    }
     parent.append(section);
   }
   return {
@@ -509,6 +570,7 @@ export function createStudentView({ api, onChange, now = Date.now } = {}) {
         addLine(diagSection, '조회 상태', '도움정보 확인 불가');
       }
       renderPcComparison(root);
+      renderPcProtection(root, mode, devices, sessions);
       return root;
     },
     renderVulnerabilities({ status, mode, data, error } = {}) {
