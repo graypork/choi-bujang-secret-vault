@@ -83,3 +83,32 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start-alekov.ps1 -Po
 2. 학생 PC 자원 변화 비교 영역의 초기 미측정 상태 확인. 비교용 PC 측정 버튼을 각 요청 완료 후 두 번 눌러 이전·최근 시각과 단위, 변화량 확인.
 3. 실패/부분 실패/순서 불일치/중복 클릭은 모의 테스트로 확인. 관리자 권한 변경이나 장애 유도 금지.
 4. 새로고침 후 초기화 확인, Ctrl+C 종료 및 동일 명령 재실행. 실제 사용자 PC 재측정과 최종 Windows 브라우저 검증은 미실행.
+
+
+## 추가 기능 — 로컬 PC 보호 설정·Windows 기록 및 SDP 분리 (2026-11-30)
+- 제공 기능: src/pc-status.mjs의 비내부 네트워크 인터페이스 수·IPv4 구성 수, Windows Get-NetFirewallProfile의 Domain/Private/Public 켜짐 여부, Get-WinEvent의 System·Application 최근 24시간 Level 2(오류)·3(경고) 합산. 최대 5,000건 표본이며 초과 시 일부 집계. 로그 본문, IP 주소, 계정 정보는 학생 표시에서 수집하지 않는다. 제공 PC 조회 및 서버·공통 UI 코드는 수정하지 않았다.
+- 학생 기능: 기존 비교용 PC 측정 버튼의 한 API 응답을 자원 비교 및 보호 설정·기록 표시에서 공유한다. 새 조회 요청·자동 조회·OS 명령은 추가하지 않았다. 출처/시각 검증 실패 또는 항목 오류는 확인 불가와 이유, 단위, 조회 시도 시각을 표시. 기록 집계의 조회 시작과 전체 조회 완료 시각(UTC)을 표시한다. 유효한 0건과 실패를 구분하고 5,000건 초과 시 전체 건수 확인 불가로 표시한다. 이전 결과를 현재 값으로 대체하지 않는다.
+- SDP는 기존 학생 status의 mode와 제공 기기·세션 응답으로 독립 표시: disconnected=SDP 미연결, demo=실제 연결 아님, connected에서 두 응답 모두 ok/connected일 때 연결 확인됨, 그 외 확인 불가. PC 응답만으로 SDP 연결을 추론하지 않는다.
+- 고정 문구: Windows 기록의 경고·오류 건수는 침해나 공격 탐지 결과가 아닙니다. 방화벽 상태 역시 PC 전체 안전을 보장하지 않습니다. 보안 설정 읽기만 수행하며 권한 부족 시 관리자 권한으로 전환하지 않는다. 공격·침투 모의 시험, 외부 전송, AI 호출 없음.
+- 과거 실제 사용자 PC 측정(2026-11-30 14:06:34 KST, 전체 조회 완료 시각 기준): 네트워크 인터페이스 1개, IPv4 구성 1개, 방화벽 Domain/Private/Public 각각 켜짐, 최근 24시간 System·Application 합산 경고 5건·오류 4건. 당시 SDP 미연결 관측은 별개이며 새 구현에서 실제 재조회한 결과가 아니다. 당시 개별 채취 시각과 정확한 기록 조회 시작 시각·부분 집계 플래그는 별도 원문 미확인.
+- 모의 테스트: test/student-pc-security-status.test.mjs의 응답·시각·수치는 실제 PC 결과가 아닌 합성 데이터. 격리 JS 환경에서 신규 테스트 본문 16/16 기존 구현 실패(패널 미존재), 개선 후보 16/16 통과, 기존 자원 비교 15/15 통과. 실제 Node CLI 및 사용자 Windows 브라우저 실행은 미검증.
+- 기능 커밋: 4ee2524c9ceacf5233a847716bd0b540c64d273f. 기존 main 및 제출 커밋 보존.
+
+### 재현 순서 (일반 PowerShell, 관리자 권한 불필요)
+기존 폴더를 삭제하거나 이동하지 않고 새 경로를 사용한다.
+```powershell
+$target = "$env:USERPROFILE\keshev-pc-security-status"
+if (Test-Path $target) { throw "Choose a new folder" }
+git clone --branch final-week --single-branch https://github.com/graypork/choi-bujang-secret-vault.git "$target"
+cd "$target\on-client"
+git rev-parse HEAD
+npm.cmd install --no-audit --no-fund
+npm.cmd run check
+node --test test/student-pc-comparison.test.mjs test/student-pc-security-status.test.mjs
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start-alekov.ps1 -Port 5193 -NoNativeHost
+```
+1. http://127.0.0.1:5193/ 보호 현황의 기존 내 PC 확인 카드 및 학생 구현 영역을 확인한다. 포트 사용 중이면 다른 빈 포트를 사용한다.
+2. 학생 비교용 PC 측정 버튼을 한 번 눌러 완료된 실제 네트워크 개수, 방화벽 프로필, 경고·오류 건수 및 시각을 기록한다. 두 번 누르면 자원 비교도 확인한다.
+3. SDP 표시가 PC 조회 성공과 독립인지, 기록이 침해·공격 탐지 결과가 아니라는 문구가 있는지 확인한다.
+4. 실패/부분 집계/예제/연결 불명확은 모의 테스트로 검증한다. 실제 장애 유도, 관리자 전환, 방화벽 변경, 공격 시험 금지.
+5. 새로고침 초기화 및 Ctrl+C 종료·동일 명령 재실행 확인. 실측 결과가 없으면 확인 불가로 남긴다.
