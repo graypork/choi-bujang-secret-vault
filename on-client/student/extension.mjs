@@ -449,6 +449,9 @@ export function createStudentView() {
         unknown: '확인 불가',
       };
       addLine(root, '연결 모드', modeNames[mode] ?? mode);
+      if (mode === 'demo') {
+        addLine(root, '자료 구분', '예제 연결 모드(실제 연결 아님). OSV 응답의 조회 범위는 별도로 확인하세요.');
+      }
       if (status === 'idle' || status == null) {
         addLine(root, '조회 상태', '조회 전(idle). 아직 설치 패키지 취약점을 조회하지 않았습니다.');
         return root;
@@ -482,6 +485,17 @@ export function createStudentView() {
       addLine(root, 'lockfileVersion', data?.lockfileVersion);
       addLine(root, 'lockfileHash', data?.lockfileHash);
       addLine(root, '전체 확인 시각(checkedAt)', data?.checkedAt);
+      addLine(root, '상태 코드', data?.code);
+      const guidance = {
+        not_configured: '담당자에게 조회 대상 프로젝트 설정을 확인하세요.',
+        not_checked: '담당자에게 공개 조회 승인 범위를 확인하세요.',
+        unverifiable: '담당자와 lock 파일 및 설치 버전을 확인하세요.',
+        partial: '미확인 항목이 있으므로 전체 안전 여부를 판단할 수 없습니다.',
+      };
+      if (Object.hasOwn(guidance, data?.status)) addLine(root, '안내', guidance[data.status]);
+      if (Number.isSafeInteger(data?.excluded?.count) && data.excluded.count >= 0) {
+        addLine(root, '조회 범위 제외', data.excluded.count);
+      }
 
       const packageStates = {
         known_vulnerabilities: '알려진 취약점 항목 있음(known_vulnerabilities)',
@@ -489,6 +503,17 @@ export function createStudentView() {
         unverifiable: '조회 확인 불가(unverifiable). 전체 조회 성공으로 판단할 수 없습니다.',
       };
       const packages = Array.isArray(data?.packages) ? data.packages : [];
+      if (['complete', 'partial'].includes(data?.status) && packages.length > 0) {
+        const summary = document.createElement('h3');
+        summary.textContent = '조회 결과 요약';
+        root.append(summary);
+        const known = packages.filter(item => item?.status === 'known_vulnerabilities').length;
+        const none = packages.filter(item => item?.status === 'none_found').length;
+        addLine(root, '결과 표시 패키지', packages.length);
+        addLine(root, '알려진 취약점 발견 패키지', known);
+        addLine(root, '조회 범위 내 미발견 패키지', none);
+        addLine(root, '확인 불가', packages.length - known - none);
+      }
       if (packages.length === 0) {
         addLine(root, '패키지 목록', '표시할 조회 결과가 없습니다. 미조회 또는 설정되지 않은 상태는 취약점 없음이 아닙니다.');
       }
@@ -594,6 +619,31 @@ export function createStudentView() {
         line.append(heading, text);
         root.append(line);
       };
+      if (event != null) {
+        const heading = document.createElement('h3');
+        heading.textContent = '선택 사건 원천 기록 (AI 생성 아님)';
+        root.append(heading);
+        addLine('자료 구분', explanation?.mode === 'demo'
+          ? '예제 연결 자료 · 실제 보안 사건 아님'
+          : '원천 기록 · 실제 연결 여부는 화면 상단에서 확인하세요.');
+        addLine('선택 사건 ID', event.id);
+        addLine('발생 시각', event.at);
+        addLine('업무 앱', event.appId);
+        addLine('원천 요약', event.summary);
+        for (const [key, label] of [['access', '접속'], ['session', '세션'], ['device', '기기']]) {
+          addLine(label + ' 원천 상태', event.state?.[key] ?? '확인 불가');
+        }
+        for (const [label, entries] of [['원천 근거', event.evidence], ['원천 규칙', event.rules]]) {
+          if (!Array.isArray(entries) || entries.length === 0) {
+            addLine(label, '표시할 자료 없음');
+          } else {
+            entries.forEach(item => addLine(label + ' ' + (item?.id ?? '확인 불가'), item?.text));
+          }
+        }
+        const aiHeading = document.createElement('h3');
+        aiHeading.textContent = 'AI 설명 결과 (원천 기록과 별도)';
+        root.append(aiHeading);
+      }
       if (explanation?.status === 'error') {
         addLine('설명 상태', 'AI 사건 설명 요청 실패');
         addLine('오류 코드', explanation.error?.code || 'UNKNOWN');
