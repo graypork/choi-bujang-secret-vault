@@ -56,3 +56,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start-alekov.ps1 -Po
 
 ## 보존 및 제한
 기존 Git 기록, 22단계 제출 파일, 계정·AI 권한, 제공 코드 유지. 승인 전 외부 패키지 조회·유료 AI 호출·보안 조치 금지. 변경사항은 추가 브랜치에서만 관리하고 main에 병합하지 않는다. 운영/공식 통과 주장 없음.
+
+
+## 추가 기능 — 학생 PC 자원 변화 비교 (2026-11-30)
+- 제공 기능: `src/pc-status.mjs` CPU 200ms 표본, 메모리 사용/전체 바이트, 앱 디스크 여유/전체 바이트. `src/server.mjs` GET /api/pc/status, `public/pc-status-view.mjs` 수동/자동 조회, `public/app.js` 학생용 읽기 전용 api.get 허용 경로를 그대로 사용한다. 제공 파일 수정 없음.
+- 학생 기능: `student/extension.mjs` renderStatus에 비교 영역 추가. 비교 버튼으로 제공 API를 호출한다. 이전과 최근 두 조회 시도만 브라우저 메모리에 보관하며 새로고침 시 초기화. 기존 카드 조회와 독립적이다. 자동 조회·OS 측정 재구현·관리자 권한·외부 전송·AI 호출 없음.
+- 단위와 시각: source=local-pc, schema, UTC measuredAt(전체 조회 완료 시각), 값 범위 확인. 실패 시 확인 불가와 사유·조회 시도 시각·단위 표시. CPU % 및 차이 %p, 메모리/디스크 GiB 및 차이 GiB(1 GiB=1024^3 bytes). 소수 1자리 CPU, 소수 2자리 GiB. 동일/역순 시각, 용량 변경, 미확인 값은 비교 불가. 이전 값을 현재로 대체하지 않는다. demo 연결과 로컬 PC 실측은 별개.
+- 과거 실제 사용자 PC 결과: 2026-11-30 14:06:34 KST(05:06:34 UTC), CPU 17.0%, 메모리 8.0 GiB / 15.8 GiB, 디스크 여유 385.0 GiB / 464.7 GiB. 기존 화면 GB 표기는 코드상 GiB 환산이다. 기존 제공 기능 실측이며 새 비교 기능의 실측이 아니다. 현재 비교값 미측정.
+- 모의 테스트: `test/student-pc-comparison.test.mjs`의 수치·시각·응답은 가상 데이터. 실제 화면 기본값이 아니다. 격리 JavaScript 실행 환경에서 동일 테스트 본문과 DOM/API 대역 및 assertion 러너로 기존 소스 15/15 실패(비교 UI 없음), 개선 후보 15/15 성공. 실제 Node CLI 및 Windows 브라우저 통합 테스트는 아직 미실행.
+- 기능 변경 커밋: `5acafc5065590096b6da9ce6e107b796477aca37`. 문서 추가 커밋과 구분한다.
+
+### 재현 방법 (일반 PowerShell)
+기존 폴더·제출물을 보존하려면 신규 폴더로 복제한다. 기존 로컬 final-week의 별도 이력을 강제 덮어쓰지 않는다. 포트가 사용 중이면 빈 포트를 선택한다.
+```powershell
+$target = "$env:USERPROFILE\keshev-pc-comparison"
+if (Test-Path $target) { throw "Choose a new folder" }
+git clone --branch final-week --single-branch https://github.com/graypork/choi-bujang-secret-vault.git "$target"
+cd "$target\on-client"
+git rev-parse HEAD
+npm.cmd install --no-audit --no-fund
+npm.cmd run check
+node --test test/student-pc-comparison.test.mjs
+powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\start-alekov.ps1 -Port 5192 -NoNativeHost
+```
+1. http://127.0.0.1:5192/ 보호 현황에서 제공 내 PC 확인으로 실제 값 조회.
+2. 학생 PC 자원 변화 비교 영역의 초기 미측정 상태 확인. 비교용 PC 측정 버튼을 각 요청 완료 후 두 번 눌러 이전·최근 시각과 단위, 변화량 확인.
+3. 실패/부분 실패/순서 불일치/중복 클릭은 모의 테스트로 확인. 관리자 권한 변경이나 장애 유도 금지.
+4. 새로고침 후 초기화 확인, Ctrl+C 종료 및 동일 명령 재실행. 실제 사용자 PC 재측정과 최종 Windows 브라우저 검증은 미실행.
