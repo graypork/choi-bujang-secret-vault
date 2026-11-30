@@ -1,6 +1,89 @@
 // 이 파일은 학생이 같은 프로젝트에서 이어서 구현합니다.
 // 제공 UI를 받은 것만으로 단계 완료를 인정하지 않습니다.
-export function createStudentView() {
+export function createStudentView({ api, onChange, now = Date.now } = {}) {
+  // 제공된 읽기 전용 API 재사용. 예제 값, 새 OS 측정, 외부 전송 없음.
+  const fields = [['cpu','CPU 사용률','%','%p'],['memory','메모리 사용량','GiB','GiB'],['disk','디스크 남은 공간','GiB','GiB']];
+  const reasons = {
+    permission_denied: '읽기 권한이 없습니다. 관리자 권한으로 전환하지 마세요.',
+    unsupported: '이 운영체제에서 지원하지 않습니다.',
+    timeout: '조회 시간이 초과되었습니다.',
+    cancelled: '조회가 취소되었습니다.',
+    query_failed: '로컬 조회 요청 실패',
+    invalid_sample: '측정 표본을 검증할 수 없습니다.',
+    invalid_response: '응답의 값 또는 단위를 검증할 수 없습니다.',
+  };
+  let previous = null, latest = null, busy = false, attemptAt = null;
+  const finite = n => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+  const missing = reason => ({value:null,reason});
+  const failure = (at, reason) => ({attemptAt:at,measuredAt:null,metrics:Object.fromEntries(fields.map(([key])=>[key,missing(reason)]))});
+  function metric(key, data) {
+    if (data?.state !== 'ok') return missing(Object.hasOwn(reasons,data?.reason) ? reasons[data.reason] : '조회 결과 또는 실패 사유를 확인할 수 없습니다.');
+    if (key === 'cpu' && finite(data.usagePercent) && data.usagePercent <= 100) return {value:data.usagePercent,total:null};
+    const value = key === 'memory' ? data.usedBytes : data.freeBytes;
+    if (key !== 'cpu' && finite(value) && finite(data.totalBytes) && data.totalBytes > 0 && value <= data.totalBytes) return {value:value / 1024 ** 3,total:data.totalBytes};
+    return missing(reasons.invalid_response);
+  }
+  function normalize(response, at) {
+    if (response?.ok !== true) {
+      const code = response?.error?.code;
+      return failure(at, ['TIMEOUT','REQUEST_TIMEOUT'].includes(code) ? reasons.timeout : ['CANCELLED','REQUEST_CANCELLED'].includes(code) ? reasons.cancelled : code === 'INVALID_RESPONSE' ? reasons.invalid_response : reasons.query_failed);
+    }
+    const data = response.data;
+    if (data?.schema !== 'aleph.on.pc-status.v1' || data.source !== 'local-pc') return failure(at,'제공 API의 로컬 PC 실측 출처를 확인할 수 없습니다.');
+    const stamp = data.measuredAt;
+    const time = typeof stamp === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(stamp) ? Date.parse(stamp) : NaN;
+    if (!Number.isFinite(time) || Math.abs(now()-time)>60000) return failure(at,'측정 시각이 유효하지 않거나 최신 응답이 아닙니다.');
+    return {attemptAt:at,measuredAt:stamp,metrics:Object.fromEntries(fields.map(([key])=>[key,metric(key,data.metrics?.[key])]))};
+  }
+  const notify = () => { if (typeof onChange === 'function') onChange(); };
+  async function measure() {
+    if (busy || typeof api?.get !== 'function') return;
+    busy=true; attemptAt=new Date(now()).toISOString(); const at=attemptAt;
+    notify();
+    let sample;
+    try { sample=normalize(await api.get('/api/pc/status'),at); }
+    catch { sample=failure(at,reasons.query_failed); }
+    previous=latest; latest=sample; busy=false; notify();
+  }
+  function renderPcComparison(parent) {
+    const section=document.createElement('section');
+    section.setAttribute('aria-label','학생 구현 PC 자원 변화 비교');
+    const add=(target,tag,text)=>{const node=document.createElement(tag);node.textContent=text;target.append(node);return node;};
+    add(section,'h3','PC 자원 변화 비교 · 학생 구현');
+    add(section,'p','제공된 내 PC 상태 API의 로컬 PC 실측 결과만 사용합니다. 예제 연결과 별도이며 예시 수치는 표시하지 않습니다.');
+    add(section,'p','수동 측정 두 번을 비교합니다. 실측 시각은 API 응답의 전체 조회 완료 시각(UTC)이며 항목별 개별 시각이 아닙니다. 새로고침하면 기록이 초기화됩니다.');
+    const button=add(section,'button','비교용 PC 측정');
+    button.type='button';button.disabled=busy||typeof api?.get!=='function';button.addEventListener('click',measure);
+    const status=add(section,'p',typeof api?.get!=='function'?'확인 불가: 제공 조회 API를 사용할 수 없습니다.':busy?'측정 중 · 최근 값: 확인 불가 · 최근 조회 시도(UTC): '+attemptAt:!latest?'아직 측정하지 않았습니다. 두 번 측정하면 비교합니다.':'최근 조회 시도(UTC): '+latest.attemptAt+' · '+(latest.measuredAt?'실측 완료(UTC): '+latest.measuredAt:'확인 불가'));
+    status.setAttribute('role','status');
+    const a=busy?latest:previous,b=busy?null:latest;
+    const format=(value,unit)=>unit==='%'?value.toFixed(1)+'%':value.toFixed(2)+' GiB';
+    const describe=(sample,key,unit,isCurrent)=>{
+      if (!sample) return '확인 불가 · 단위: '+unit+' · '+(busy&&isCurrent?'측정 중 · 조회 시도(UTC): '+attemptAt:'아직 측정되지 않았습니다.');
+      const m=sample.metrics[key];
+      const stamp=sample.measuredAt?'전체 조회 완료(UTC): '+sample.measuredAt:'조회 시도(UTC): '+sample.attemptAt;
+      return (m.value===null?'확인 불가 · 단위: '+unit+' · 사유: '+m.reason:format(m.value,unit))+' · '+stamp;
+    };
+    const ordered=a?.measuredAt&&b?.measuredAt&&Date.parse(b.measuredAt)>Date.parse(a.measuredAt);
+    for(const [key,label,unit,deltaUnit] of fields) {
+      const row=document.createElement('section');add(row,'h4',label);
+      add(row,'p','이전 값: '+describe(a,key,unit,false));
+      add(row,'p','최근 값: '+describe(b,key,unit,true));
+      const x=a?.metrics[key],y=b?.metrics[key];
+      let delta='비교 대기: 두 번의 측정이 필요합니다.';
+      if(busy)delta='비교 불가: 측정 중입니다.';
+      else if(b&&(!b.measuredAt||y?.value===null||(a&&(!a.measuredAt||x?.value===null))))delta='비교 불가: 이전 또는 최근 측정값 확인 불가.';
+      else if(a&&b&&!ordered)delta='비교 불가: 측정 시각 순서가 올바르지 않습니다.';
+      else if(ordered&&key!=='cpu'&&x.total!==y.total)delta='비교 불가: 전체 용량이 달라 동일 기준으로 비교할 수 없습니다.';
+      else if(ordered){
+        const digits=key==='cpu'?1:2,change=Number((y.value-x.value).toFixed(digits));
+        delta=(change>0?'+':'')+change.toFixed(digits)+(deltaUnit==='%p'?'%p':' GiB')+' · '+(change>0?'증가':change<0?'감소':'표시 정밀도에서 변화 없음');
+      }
+      add(row,'p','변화량: '+delta);section.append(row);
+    }
+    add(section,'p','CPU는 짧은 표본이며 변화량은 보안 사고나 안전 여부의 판정이 아닙니다. 관리자 권한, 외부 전송, AI 호출 없이 읽기 전용으로 비교합니다.');
+    parent.append(section);
+  }
   return {
     renderIdentity({ me, devices, sessions }) {
       const root = document.createElement('section');
@@ -425,6 +508,7 @@ export function createStudentView() {
       } else {
         addLine(diagSection, '조회 상태', '도움정보 확인 불가');
       }
+      renderPcComparison(root);
       return root;
     },
     renderVulnerabilities({ status, mode, data, error } = {}) {
